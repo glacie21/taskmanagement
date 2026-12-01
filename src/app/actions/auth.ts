@@ -23,10 +23,9 @@ async function getClientIp() {
   return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
 }
 
-function tooManyAttempts(...results: RateLimitResult[]): ActionResult | null {
-  const retryAfterMs = Math.max(0, ...results.map((r) => (r.ok ? 0 : r.retryAfterMs)));
-  if (!retryAfterMs) return null;
-  const minutes = Math.ceil(retryAfterMs / MINUTE);
+function tooManyAttempts(result: RateLimitResult): ActionResult | null {
+  if (result.ok) return null;
+  const minutes = Math.ceil(result.retryAfterMs / MINUTE);
   return { ok: false, error: `Terlalu banyak percobaan. Coba lagi dalam ${minutes} menit.` };
 }
 
@@ -77,7 +76,11 @@ export async function login(input: unknown, redirectTo?: string): Promise<Action
     // Per email saja: batas atas jika IP dipalsukan / berganti-ganti.
     const ipKey = `login:${await getClientIp()}:${email}`;
     const emailKey = `login:${email}`;
-    const limited = tooManyAttempts(rateLimit(ipKey, 5, 15 * MINUTE), rateLimit(emailKey, 20, 15 * MINUTE));
+    // Urutannya penting: percobaan yang sudah ditolak per IP tidak ikut dihitung per email,
+    // supaya satu sumber tidak bisa mengunci akun orang lain dengan terus mencoba.
+    const limited =
+      tooManyAttempts(rateLimit(ipKey, 5, 15 * MINUTE)) ??
+      tooManyAttempts(rateLimit(emailKey, 20, 15 * MINUTE));
     if (limited) return limited;
 
     const [user] = await db

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,20 @@ export function TaskFilters({ projects }: { projects?: ProjectOption[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
-  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const urlQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
+  const [seenQuery, setSeenQuery] = useState(urlQuery);
+  // Nilai q yang terakhir dikirim dari input ini
+  const [sentQuery, setSentQuery] = useState(urlQuery);
+
+  // q di URL berubah dari luar (klik menu, tombol back): samakan isi input
+  if (urlQuery !== seenQuery) {
+    setSeenQuery(urlQuery);
+    if (urlQuery !== sentQuery) {
+      setQuery(urlQuery);
+      setSentQuery(urlQuery);
+    }
+  }
 
   const setParam = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams);
@@ -24,12 +37,19 @@ export function TaskFilters({ projects }: { projects?: ProjectOption[] }) {
     startTransition(() => router.replace(`${pathname}?${params}`, { scroll: false }));
   };
 
+  // useEffectEvent: selalu membaca URL terbaru, jadi filter yang diubah selagi menunggu
+  // debounce tidak tertimpa
+  const applyQuery = useEffectEvent(() => {
+    const next = query.trim();
+    if (next === urlQuery) return;
+    setSentQuery(next);
+    setParam('q', next);
+  });
+
   // Debounce pencarian
   useEffect(() => {
-    if (query === (searchParams.get('q') ?? '')) return;
-    const timeout = setTimeout(() => setParam('q', query.trim()), 300);
+    const timeout = setTimeout(() => applyQuery(), 300);
     return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
   const hasFilters = ['status', 'priority', 'project', 'q'].some((key) => searchParams.has(key));
@@ -94,6 +114,7 @@ export function TaskFilters({ projects }: { projects?: ProjectOption[] }) {
           size="sm"
           onClick={() => {
             setQuery('');
+            setSentQuery('');
             startTransition(() => router.replace(pathname, { scroll: false }));
           }}
         >
