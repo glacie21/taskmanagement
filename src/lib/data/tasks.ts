@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, desc, eq, ilike, ne, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import {
   TASK_PRIORITIES,
@@ -59,7 +59,6 @@ function selectTasks(conditions: SQL[]) {
       priority: tasks.priority,
       dueDate: tasks.dueDate,
       projectId: tasks.projectId,
-      createdAt: tasks.createdAt,
       project: { id: projects.id, name: projects.name, color: projects.color },
     })
     .from(tasks)
@@ -76,16 +75,30 @@ function selectTasks(conditions: SQL[]) {
 
 export type TaskWithProject = Awaited<ReturnType<typeof getTasks>>[number];
 
-/** Data mentah untuk statistik dashboard */
-export async function getTaskStatsRows(userId: string) {
+/** Jumlah tugas per kombinasi proyek, status, dan prioritas (untuk statistik dashboard) */
+export async function getTaskStatsGroups(userId: string, today: Date) {
   return db
     .select({
       status: tasks.status,
       priority: tasks.priority,
-      dueDate: tasks.dueDate,
       projectId: tasks.projectId,
+      total: count(),
+      // Jumlah yang tenggatnya sebelum `today`, apa pun statusnya
+      pastDue: sql<number>`count(*) filter (where ${lt(tasks.dueDate, today)})`.mapWith(Number),
     })
     .from(tasks)
     .where(eq(tasks.userId, userId))
-    .orderBy(asc(tasks.createdAt));
+    .groupBy(tasks.projectId, tasks.status, tasks.priority);
+}
+
+/** Total tugas dan jumlah yang selesai di satu proyek, tanpa terpengaruh filter halaman */
+export async function getProjectProgress(userId: string, projectId: string) {
+  const [progress] = await db
+    .select({
+      total: count(),
+      done: sql<number>`count(*) filter (where ${eq(tasks.status, 'DONE')})`.mapWith(Number),
+    })
+    .from(tasks)
+    .where(and(eq(tasks.userId, userId), eq(tasks.projectId, projectId)));
+  return progress;
 }

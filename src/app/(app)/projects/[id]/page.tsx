@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, ListTodo } from 'lucide-react';
 import { requireUser } from '@/lib/auth/dal';
 import { getProject, getProjectOptions } from '@/lib/data/projects';
-import { getTasks, parseTaskFilters } from '@/lib/data/tasks';
+import { getProjectProgress, getTasks, parseTaskFilters } from '@/lib/data/tasks';
 import { PageHeader } from '@/components/page-header';
 import { Card, EmptyState } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/progress-bar';
@@ -29,15 +29,13 @@ export default async function ProjectDetailPage({ params, searchParams }: PagePr
   const filters = { ...parseTaskFilters(await searchParams), projectId: project.id };
   const hasFilters = !!(filters.status || filters.priority || filters.q);
 
-  const [tasks, allProjectTasks, projects] = await Promise.all([
+  const [tasks, { total, done }, projects] = await Promise.all([
     getTasks(user.id, filters),
-    hasFilters ? getTasks(user.id, { projectId: project.id }) : null,
+    getProjectProgress(user.id, project.id),
     getProjectOptions(user.id),
   ]);
 
-  const all = allProjectTasks ?? tasks;
-  const done = all.filter((task) => task.status === 'DONE').length;
-  const progress = all.length ? Math.round((done / all.length) * 100) : 0;
+  const progress = total ? Math.round((done / total) * 100) : 0;
 
   return (
     <>
@@ -70,7 +68,7 @@ export default async function ProjectDetailPage({ params, searchParams }: PagePr
       <Card className="mb-6 p-5">
         <div className="mb-2 flex justify-between text-sm">
           <span className="text-zinc-600 dark:text-zinc-400">
-            {done} dari {all.length} tugas selesai
+            {done} dari {total} tugas selesai
           </span>
           <span className="font-semibold text-zinc-900 dark:text-zinc-100">{progress}%</span>
         </div>

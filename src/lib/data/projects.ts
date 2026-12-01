@@ -11,7 +11,6 @@ export async function getProjectsWithStats(userId: string) {
       name: projects.name,
       description: projects.description,
       color: projects.color,
-      createdAt: projects.createdAt,
       totalTasks: count(tasks.id),
       doneTasks: sql<number>`count(*) filter (where ${tasks.status} = 'DONE')`.mapWith(Number),
     })

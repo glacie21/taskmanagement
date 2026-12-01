@@ -2,7 +2,7 @@ import 'server-only';
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskPriority, type TaskStatus } from '@/lib/db/schema';
 import { startOfTodayUTC } from '@/lib/utils';
 import { getProjectOptions, type ProjectOption } from './projects';
-import { getTaskStatsRows } from './tasks';
+import { getTaskStatsGroups } from './tasks';
 
 export type StatusCounts = Record<TaskStatus, number>;
 
@@ -10,31 +10,36 @@ export type ProjectStatusRow = StatusCounts & { id: string; name: string; total:
 
 export type PriorityRow = { priority: TaskPriority; count: number };
 
-type TaskStatsRow = Awaited<ReturnType<typeof getTaskStatsRows>>[number];
+type TaskStatsGroup = Awaited<ReturnType<typeof getTaskStatsGroups>>[number];
 
 export async function getDashboardData(userId: string) {
-  const [rows, projectOptions] = await Promise.all([getTaskStatsRows(userId), getProjectOptions(userId)]);
-  return summarizeTasks(rows, projectOptions, startOfTodayUTC());
+  const [groups, projectOptions] = await Promise.all([
+    getTaskStatsGroups(userId, startOfTodayUTC()),
+    getProjectOptions(userId),
+  ]);
+  return summarizeTasks(groups, projectOptions);
 }
 
-/** Hitung statistik dashboard dari data mentah (tanpa akses DB, mudah dites) */
-export function summarizeTasks(rows: TaskStatsRow[], projectOptions: ProjectOption[], today: Date) {
+/** Susun statistik dashboard dari hasil agregasi database (tanpa akses DB, mudah dites) */
+export function summarizeTasks(groups: TaskStatsGroup[], projectOptions: ProjectOption[]) {
   const emptyCounts = (): StatusCounts => ({ TODO: 0, IN_PROGRESS: 0, DONE: 0 });
 
   const statusCounts = emptyCounts();
   const priorityCounts = Object.fromEntries(TASK_PRIORITIES.map((p) => [p, 0])) as Record<TaskPriority, number>;
   const byProject = new Map<string | null, StatusCounts>();
+  let total = 0;
   let overdue = 0;
 
-  for (const row of rows) {
-    statusCounts[row.status]++;
-    if (row.status !== 'DONE') {
-      priorityCounts[row.priority]++;
-      if (row.dueDate && row.dueDate < today) overdue++;
+  for (const group of groups) {
+    total += group.total;
+    statusCounts[group.status] += group.total;
+    if (group.status !== 'DONE') {
+      priorityCounts[group.priority] += group.total;
+      overdue += group.pastDue;
     }
-    const counts = byProject.get(row.projectId) ?? emptyCounts();
-    counts[row.status]++;
-    byProject.set(row.projectId, counts);
+    const counts = byProject.get(group.projectId) ?? emptyCounts();
+    counts[group.status] += group.total;
+    byProject.set(group.projectId, counts);
   }
 
   const toRow = (id: string, name: string, counts: StatusCounts): ProjectStatusRow => ({
@@ -53,10 +58,10 @@ export function summarizeTasks(rows: TaskStatsRow[], projectOptions: ProjectOpti
   if (unassigned) projectRows.push(toRow('none', 'Tanpa proyek', unassigned));
 
   return {
-    total: rows.length,
+    total,
     statusCounts,
     overdue,
-    completionRate: rows.length ? Math.round((statusCounts.DONE / rows.length) * 100) : 0,
+    completionRate: total ? Math.round((statusCounts.DONE / total) * 100) : 0,
     // Dikembalikan juga agar halaman tidak perlu query daftar proyek lagi
     projects: projectOptions,
     projectCount: projectOptions.length,

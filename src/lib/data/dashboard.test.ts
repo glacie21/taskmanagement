@@ -4,9 +4,6 @@ vi.mock('@/lib/db', () => ({ db: {} }));
 
 const { summarizeTasks } = await import('./dashboard');
 
-const today = new Date('2026-10-18T00:00:00.000Z');
-const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
-
 const projects = [
   { id: 'p1', name: 'Alpha', color: '#6366f1' },
   { id: 'p2', name: 'Beta', color: '#0ea5e9' },
@@ -16,14 +13,13 @@ const projects = [
 describe('summarizeTasks', () => {
   const summary = summarizeTasks(
     [
-      { status: 'TODO', priority: 'HIGH', dueDate: day('2026-10-17'), projectId: 'p1' },
-      { status: 'DONE', priority: 'HIGH', dueDate: day('2026-10-01'), projectId: 'p1' },
-      { status: 'IN_PROGRESS', priority: 'MEDIUM', dueDate: null, projectId: 'p1' },
-      { status: 'IN_PROGRESS', priority: 'LOW', dueDate: day('2026-10-18'), projectId: 'p2' },
-      { status: 'TODO', priority: 'MEDIUM', dueDate: null, projectId: null },
+      { status: 'TODO', priority: 'HIGH', projectId: 'p1', total: 1, pastDue: 1 },
+      { status: 'DONE', priority: 'HIGH', projectId: 'p1', total: 1, pastDue: 1 },
+      { status: 'IN_PROGRESS', priority: 'MEDIUM', projectId: 'p1', total: 1, pastDue: 0 },
+      { status: 'IN_PROGRESS', priority: 'LOW', projectId: 'p2', total: 1, pastDue: 0 },
+      { status: 'TODO', priority: 'MEDIUM', projectId: null, total: 1, pastDue: 0 },
     ],
     projects,
-    today,
   );
 
   it('menghitung total, status, dan persentase selesai', () => {
@@ -32,8 +28,7 @@ describe('summarizeTasks', () => {
     expect(summary.completionRate).toBe(20);
   });
 
-  it('hanya menghitung terlambat untuk tugas belum selesai yang tenggatnya sebelum hari ini', () => {
-    // DONE yang lewat tenggat dan tugas bertenggat hari ini tidak dihitung
+  it('tidak menghitung tugas selesai sebagai terlambat', () => {
     expect(summary.overdue).toBe(1);
   });
 
@@ -59,7 +54,7 @@ describe('summarizeTasks', () => {
   });
 
   it('aman untuk user tanpa tugas', () => {
-    const empty = summarizeTasks([], [], today);
+    const empty = summarizeTasks([], []);
     expect(empty.total).toBe(0);
     expect(empty.completionRate).toBe(0);
     expect(empty.projectRows).toEqual([]);
